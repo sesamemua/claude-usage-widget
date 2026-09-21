@@ -38,7 +38,11 @@ BTN_W = 11
 # "DISK 42%" + "320/994G".
 SESSION_BAR_W = 172
 ALL_BAR_W = 150
-SONNET_BAR_W = 90
+SONNET_BAR_W = 112
+
+# Label for the model-specific weekly bar. claude.ai only says "Fable"; if the
+# page name is a prefix of this, show this instead (e.g. "Fable" → "Fable 5.1").
+MODEL_NAME = "Fable 5.1"
 DISK_BAR_W = 122
 COUNTDOWN_W = 40
 
@@ -102,65 +106,37 @@ def save_prefs(prefs):
 
 # claude.ai/settings/usage is a lazy-loading SPA. The usage panel shows
 # "Loading" placeholders for a few seconds, then renders text like:
-#   Current session / Resets in 3 hr 8 min / 23% used
-#   Weekly limits
-#     All models    / Resets Tue 11:00 AM   / 3% used
-#     Fable         / Resets Tue 11:00 AM   / 31% used   (model-specific; the
-#                                                          2nd weekly metric was
-#                                                          "Sonnet only", now
-#                                                          "Fable" — it changes)
-# Session + All models are matched by their fixed labels. The 2nd weekly metric
-# is parsed generically (its label is a model name that changes over time), so
-# we return its name too and the widget relabels that bar dynamically.
+#   Current session / Resets at 12:00 PM / 17% used
+#   This week       / Resets Tuesday 11:00 AM / 57% used
+#   Fable this week / Separate weekly limit for Fable · Resets Tuesday 11:00 AM
+#                   / 55% used
+# The labels keep getting renamed ("All models" → "This week", "Sonnet only" →
+# "Fable this week"), so metrics are read by ORDER: every block is
+# [Name][Resets.../You haven't...][N% used]; 1st = session, 2nd = all-models
+# weekly, 3rd = model-specific weekly (its name is returned for relabeling).
 EXTRACT_JS = r"""
 (function() {
     var data = {loggedIn: false};
     var body = document.body ? document.body.innerText : '';
     if (body.indexOf('% used') === -1) return JSON.stringify(data);
     data.loggedIn = true;
-    function section(label, stops) {
-        var i = body.indexOf(label);
-        if (i === -1) return null;
-        var rest = body.substring(i + label.length);
-        var cut = rest.length;
-        for (var k = 0; k < stops.length; k++) {
-            var j = rest.indexOf(stops[k]);
-            if (j !== -1 && j < cut) cut = j;
-        }
-        rest = rest.substring(0, cut);
-        var pm = rest.match(/(\d+)%\s*used/);
-        var rm = rest.match(/Resets(?:\s+in)?\s+([^\n]+)/);
-        return {pct: pm ? parseInt(pm[1], 10) : null,
-                reset: rm ? rm[1].trim() : ""};
+    var lines = body.split('\n')
+        .map(function(s) { return s.trim(); })
+        .filter(function(s) { return s.length; });
+    var found = [];
+    for (var i = 2; i < lines.length; i++) {
+        var m = lines[i].match(/^(\d+)%\s*used$/);
+        if (!m) continue;
+        var rm = lines[i - 1].match(/Resets(?:\s+in)?\s+(.+)$/);
+        found.push({name: lines[i - 2], pct: parseInt(m[1], 10),
+                    reset: rm ? rm[1].trim() : ""});
     }
-    var sess = section('Current session',
-        ['All models', 'Weekly limits', 'Last updated']);
-    if (sess && sess.pct !== null) { data.sPct = sess.pct; data.sReset = sess.reset; }
-    var all = section('All models',
-        ['Last updated', 'Additional features', 'Usage credits']);
-    if (all && all.pct !== null) { data.aPct = all.pct; data.aReset = all.reset; }
-
-    // Second weekly metric — model-specific label (Sonnet, Fable, ...). Parse
-    // the weekly block by lines: each metric is [Name][Resets.../You haven't][N% used].
-    var wl = body.indexOf('Weekly limits');
-    var lu = body.indexOf('Last updated');
-    if (wl !== -1) {
-        var region = body.substring(wl, lu !== -1 ? lu : wl + 700);
-        var lines = region.split('\n')
-            .map(function(s) { return s.trim(); })
-            .filter(function(s) { return s.length; });
-        for (var i = 2; i < lines.length; i++) {
-            var m = lines[i].match(/^(\d+)%\s*used$/);
-            if (!m) continue;
-            var nm = lines[i - 2];
-            if (nm === 'All models' || /^Learn more/.test(nm)
-                || /^Weekly limits/.test(nm)) continue;
-            data.nName = nm;
-            data.nPct = parseInt(m[1], 10);
-            data.nReset = /^Resets/.test(lines[i - 1])
-                ? lines[i - 1].replace(/^Resets(\s+in)?\s+/, '') : "";
-            break;
-        }
+    if (found[0]) { data.sPct = found[0].pct; data.sReset = found[0].reset; }
+    if (found[1]) { data.aPct = found[1].pct; data.aReset = found[1].reset; }
+    if (found[2]) {
+        data.nName = found[2].name.replace(/\s+(this week|only)$/i, '');
+        data.nPct = found[2].pct;
+        data.nReset = found[2].reset;
     }
     var pm = body.match(/Max \(([^)]+)\)/);
     if (pm) data.plan = pm[1];
@@ -738,7 +714,7 @@ def show_metric_popover(key, anchor_view):
 
     # Title
     if key == "sonnet":
-        title_text = (g_last_data.get("nName") or "Sonnet").upper()
+        title_text = model_label(g_last_data).upper()
     else:
         title_text = {
             "session": "SESSION",
@@ -823,7 +799,7 @@ def build_compact_ui(target):
     # and the rounded look still comes from DraggableView.drawRect_.
 
     rows = [("session", "Session"), ("all", "All"),
-            ("sonnet", "Sonnet"), ("disk", "Disk")]
+            ("sonnet", MODEL_NAME), ("disk", "Disk")]
 
     if vertical:
         # Tall thin column. Width = horizontal widget's height.
@@ -926,7 +902,7 @@ def build_status_menu(target):
 
     for key, label in [("session", "Session"),
                        ("all", "All Models"),
-                       ("sonnet", "Sonnet")]:
+                       ("sonnet", MODEL_NAME)]:
         item = AppKit.NSMenuItem.alloc()\
             .initWithTitle_action_keyEquivalent_(f"{label}: --", None, "")
         item.setEnabled_(False)
@@ -1036,9 +1012,10 @@ def update_menubar(data):
             if pct is not None:
                 label = {"session": "Session",
                          "all": "All Models",
-                         "sonnet": "Sonnet"}[key]
+                         "sonnet": model_label(data)}[key]
                 reset = data.get(reset_key, "")
-                prefix = "in " if key == "session" else ""
+                prefix = ("in " if key == "session"
+                          and not reset.startswith("at ") else "")
                 title_str = f"{label}: {pct}%   ·   resets {prefix}{reset}"
                 g_status_menu_items[key].setTitle_(title_str)
 
@@ -1117,6 +1094,11 @@ def rebuild_widget_window():
         update_ui(g_last_data)
 
 
+def model_label(data):
+    name = data.get("nName") or MODEL_NAME
+    return MODEL_NAME if MODEL_NAME.startswith(name) else name
+
+
 def shorten_reset(text, is_session):
     """Compact reset time strings for tight display."""
     import re
@@ -1148,7 +1130,7 @@ def shorten_reset(text, is_session):
     # Weekly: "Sun 10:00 AM" → "Sun 10am"
     m = re.search(r"(\w+)\s*(\d+)(?::\d+)?\s*(AM|PM)", text)
     if m:
-        return f"{m.group(1)} {int(m.group(2))}{m.group(3).lower()}"
+        return f"{m.group(1)[:3]} {int(m.group(2))}{m.group(3).lower()}"
     return text
 
 
@@ -1177,8 +1159,7 @@ def update_ui(data):
             else:
                 color = color_for_pct(pct)
                 # 2nd weekly metric is model-specific — relabel it (Fable, etc.)
-                name = (data.get("nName") or "Sonnet").replace(" only", "")
-                g_bars[key]._label = name
+                g_bars[key]._label = model_label(data)
             reset = data.get(reset_key, "")
             short = shorten_reset(reset, is_session)
             g_bars[key].setData_color_resetText_(pct, color, short)
