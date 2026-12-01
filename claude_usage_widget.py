@@ -839,7 +839,7 @@ def build_compact_ui(target):
         for i, (glyph, action, fs) in enumerate([
             ("\u21cc", target.toggleRotation_, 11),
             ("\u21bb", target.manualRefresh_, 12),
-            ("\u00d7", target.closeWidget_, 14),
+            ("\u00d7", target.hideWidget_, 14),
         ]):
             y = bot_top - (i + 1) * V_BTN_W - i * V_GAP
             view.addSubview_(_make_btn(
@@ -885,7 +885,7 @@ def build_compact_ui(target):
         view.addSubview_(_make_btn(
             target,
             Foundation.NSMakeRect(bx + BTN_W * 2, btn_y, BTN_W, BTN_W),
-            "\u00d7", target.closeWidget_, 11))
+            "\u00d7", target.hideWidget_, 11))
 
     return view
 
@@ -1076,7 +1076,9 @@ def _create_widget_window(target, origin=None):
         ui = build_compact_ui(target)
         _log(f"  built UI: {ui}")
         g_window.setContentView_(ui)
-        g_window.orderFront_(None)
+        # With the menu bar item on, the widget stays hidden if it was closed.
+        if not (g_status_item and load_prefs().get("hide_widget")):
+            g_window.orderFront_(None)
         _log(f"  widget window ordered front")
     except Exception as e:
         import traceback
@@ -1422,6 +1424,9 @@ class AppDelegate(AppKit.NSObject):
 
     def showWidget_(self, sender):
         global g_window
+        prefs = load_prefs()
+        prefs["hide_widget"] = False
+        save_prefs(prefs)
         if g_window:
             g_window.makeKeyAndOrderFront_(None)
             AppKit.NSApplication.sharedApplication()\
@@ -1430,8 +1435,19 @@ class AppDelegate(AppKit.NSObject):
     def closeWidget_(self, sender):
         AppKit.NSApplication.sharedApplication().terminate_(None)
 
+    def hideWidget_(self, sender):
+        """Widget's x: with the menu bar item on, just hide the widget (the
+        item's menu has Show Widget); otherwise quit as before."""
+        if not g_status_item:
+            return self.closeWidget_(sender)
+        if g_window:
+            g_window.orderOut_(None)
+        prefs = load_prefs()
+        prefs["hide_widget"] = True
+        save_prefs(prefs)
+
     def applicationShouldTerminateAfterLastWindowClosed_(self, sender):
-        return True
+        return g_status_item is None
 
 
 def main():
