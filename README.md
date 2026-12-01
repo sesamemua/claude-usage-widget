@@ -11,7 +11,7 @@ A small, electrifying macOS desktop widget that shows your [claude.ai](https://c
 - **One-click drill-down** — click any metric for a popover with full details (plan, time-left, exact reset time, etc.)
 - **Calculated reset clock time** — Session bar shows e.g. `4h 5m · 4:39am` so you know exactly when you regain capacity
 - **Horizontal or vertical layout** — toggle with the inline rotate button (⇌)
-- **Optional menu-bar mode** — also shows the highest current usage as a colored % in the macOS menu bar
+- **Optional menu-bar mode** — also shows the highest current usage as a colored number (percent) in the macOS menu bar; Cmd-drag to move it
 - **Drag to reposition** — grip dots on the side
 - **Login built-in** — first launch opens claude.ai in an embedded WebView; session persists in the system keychain
 - **Borderless, translucent, dark techno theme** — sits politely on your desktop
@@ -49,7 +49,7 @@ Right-click anywhere on the widget for a context menu:
 
 - **Start on login** — installs a `LaunchAgent` so the widget runs at every login
 - **Pin on top** — keep above all windows (off = sits with regular windows)
-- **Show in menu bar** — adds a colored percentage to the macOS menu bar
+- **Show in menu bar** — adds a narrow colored usage number to the macOS menu bar
 - **Vertical layout** — same toggle as the inline ⇌ button
 - **Refresh Now** (⌘R) — forces a re-fetch
 - **Quit** (⌘Q)

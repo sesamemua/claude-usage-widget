@@ -79,6 +79,14 @@ EOF
 # always valid as long as the bundle exists — no absolute system path to break.
 cat > "${APP_BUNDLE}/Contents/MacOS/launcher" <<'EOF'
 #!/bin/bash
+# macOS 26 hides the menu bar item when this script app is started by
+# Finder/Dock/open, but shows it under launchd. So if the login agent is
+# loaded and we weren't started by it, ask launchd to start it instead.
+LABEL=com.claude.usage-widget
+if [ "${XPC_SERVICE_NAME:-}" != "$LABEL" ] \
+   && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+    exec launchctl kickstart "gui/$(id -u)/$LABEL"
+fi
 DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
 exec "$DIR/venv/bin/python" "$DIR/claude_usage_widget.py"
 EOF

@@ -41,9 +41,11 @@ ALL_BAR_W = 150
 SONNET_BAR_W = 112
 
 # Label for the model-specific weekly bar. claude.ai only says "Fable"; if the
-# page name is a prefix of this, show this instead (e.g. "Fable" → "Fable 5.1").
-MODEL_NAME = "Fable 5.1"
+# page name is a prefix of this, show this instead (e.g. "Fable" → "Fable 5.2").
+MODEL_NAME = "Fable 5.2"
 DISK_BAR_W = 122
+MENUBAR_W = 28        # menu bar item width in points; "100" still fits
+MENUBAR_POS = 500     # first-run spot: points from the right screen edge
 COUNTDOWN_W = 40
 
 NUM_METRICS = 4       # session, all, sonnet, disk
@@ -185,9 +187,7 @@ def set_autostart(enabled):
     <key>Label</key><string>{PLIST_LABEL}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/open</string>
-        <string>-a</string>
-        <string>/Applications/Claude Usage.app</string>
+        <string>/Applications/Claude Usage.app/Contents/MacOS/launcher</string>
     </array>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><false/>
@@ -955,11 +955,23 @@ def set_menubar_visible(target, enabled):
     if enabled:
         if g_status_item:
             return
+        # macOS places new items leftmost; with a full bar that's under the
+        # notch, where they're hidden. Start beside the system icons instead
+        # (points from the screen's right edge). Cmd-drag moves it; macOS
+        # remembers the spot under the autosave name.
+        # (registerDefaults_ is ignored here; it has to be a stored value.)
+        ud = Foundation.NSUserDefaults.standardUserDefaults()
+        pos_key = "NSStatusItem Preferred Position ClaudeUsage"
+        if ud.objectForKey_(pos_key) is None:
+            ud.setDouble_forKey_(MENUBAR_POS, pos_key)
         bar = AppKit.NSStatusBar.systemStatusBar()
-        g_status_item = bar.statusItemWithLength_(-1.0)  # variable length
+        # Fixed narrow width: on notched Macs an item that crosses the notch
+        # edge is hidden, so keep it small enough to fit the gap beside it.
+        g_status_item = bar.statusItemWithLength_(MENUBAR_W)
+        g_status_item.setAutosaveName_("ClaudeUsage")
         _log(f"  created status item: {g_status_item}")
         try:
-            g_status_item.button().setTitle_("Claude")
+            g_status_item.button().setTitle_("—")
             _log(f"  set title; visible={g_status_item.isVisible()}")
             menu = build_status_menu(target)
             g_status_item.setMenu_(menu)
@@ -989,7 +1001,7 @@ def update_menubar(data):
         plain = "—"
         color = AppKit.NSColor.colorWithCalibratedWhite_alpha_(0.6, 1.0)
     else:
-        plain = f"{worst}%"
+        plain = str(worst)  # no "%" — keeps the item narrow (see MENUBAR_W)
         color = menubar_color_for_pct(worst)
 
     font = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11, 0.0)
@@ -999,7 +1011,9 @@ def update_menubar(data):
             AppKit.NSFontAttributeName: font,
         })
     g_status_item.button().setAttributedTitle_(title)
-    _log(f"update_menubar: set title to '{plain}'")
+    win = g_status_item.button().window()
+    _log(f"update_menubar: set title to '{plain}' at "
+         f"{win.frame() if win else None}")
 
     # Update dropdown menu items
     for key, pct_key, reset_key in [
